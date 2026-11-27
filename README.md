@@ -39,6 +39,17 @@ docker run -d --name todo -p 8000:80 -v todo_data:/app/data todo-service:local
 docker run -d --name shorturl -p 8001:80 -v shorturl_data:/app/data shorturl-service:local
 ```
 
+## Готовые образы на Docker Hub
+
+Если тома уже созданы, оба приложения можно запустить сразу из опубликованных образов.
+
+```sh
+docker run -d --name todo -p 8000:80 -v todo_data:/app/data batya3001/todo-service:latest
+docker run -d --name shorturl -p 8001:80 -v shorturl_data:/app/data batya3001/shorturl-service:latest
+```
+
+[ToDo на Docker Hub](https://hub.docker.com/r/batya3001/todo-service) · [Short URL на Docker Hub](https://hub.docker.com/r/batya3001/shorturl-service)
+
 ## Работа с API
 
 Создайте задачу и посмотрите список. Из полей задачи обязателен только `title`.
