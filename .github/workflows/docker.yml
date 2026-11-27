@@ -1,0 +1,52 @@
+name: Проверка контейнеров
+
+on: [push, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Собрать образы
+        run: |
+          docker build -t todo-service:local todo_app
+          docker build -t shorturl-service:local shorturl_app
+      - name: Проверить API и сохранение данных в томах
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker volume create todo_data
+          docker volume create shorturl_data
+          start_services() {
+            docker run -d --name todo -p 8000:80 -v todo_data:/app/data todo-service:local
+            docker run -d --name shorturl -p 8001:80 -v shorturl_data:/app/data shorturl-service:local
+            for port in 8000 8001; do
+              curl -fsS --retry 15 --retry-all-errors --retry-delay 1 "http://localhost:$port/docs" -o /dev/null
+            done
+          }
+          start_services
+          todo=http://localhost:8000/items
+          urls=http://localhost:8001
+          target='https://docs.python.org/3/library/sqlite3.html#sqlite3.connect'
+          item=$(curl -fsS --json '{"title":"Проверить сборку на Android"}' "$todo")
+          id=$(jq -er '.id' <<< "$item")
+          jq -e '.completed == false and .description == null' <<< "$item"
+          updated=$(curl -fsS -X PUT --json '{"title":"Проверить сборку на Android","completed":true}' "$todo/$id")
+          jq -e '.completed == true' <<< "$updated"
+          curl -fsS "$todo" | jq -e --argjson id "$id" 'any(.[]; .id == $id and .completed)'
+          link=$(curl -fsS --json "$(jq -n --arg url "$target" '{url:$url}')" "$urls/shorten")
+          short_id=$(jq -er '.short_id' <<< "$link")
+          short_url=$(jq -er '.short_url' <<< "$link")
+          test "$short_url" = "$urls/$short_id"
+          docker stop todo shorturl
+          docker rm todo shorturl
+          start_services
+          curl -fsS "$todo/$id" | jq -e --argjson item "$updated" '. == $item'
+          curl -fsS "$urls/stats/$short_id" | jq -e --arg url "$target" '.full_url == $url'
+          test "$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$short_url")" = "302 $target"
+          test "$(curl -sS -X DELETE -o /dev/null -w '%{http_code}' "$todo/$id")" = 204
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$todo/$id")" = 404
+          printf 'Задача %s и ссылка %s сохранились после пересоздания контейнеров.\n' "$id" "$short_id"
